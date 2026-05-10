@@ -2,6 +2,7 @@ import express from "express";
 const app = express();
 import http from "http";
 import { WebSocketServer } from "ws";
+import axios from "axios";
 
 const server = http.createServer(app);
 
@@ -10,7 +11,7 @@ const wss = new WebSocketServer({ server });
 const conversations: Record<string, Set<any>> = {};
 
 wss.on("connection", (ws: any) => {
-  ws.on("message", (message: any) => {
+  ws.on("message", async (message: any) => {
     let data;
     console.log("New Request", ws.username);
     try {
@@ -20,15 +21,34 @@ wss.on("connection", (ws: any) => {
     }
 
     if (data.type === "join") {
-      const { conversationId, username } = data.payload;
-      if (!conversationId || !username) return;
-      ws.username = username;
+      const { conversationId, username, token } = data.payload;
+      if (!conversationId || !username || !token) return;
+      console.log("Join request going for", username, conversationId);
+      let resData;
+      try {
+        const res = await axios.get(
+          `http://localhost:3000/api/user/getUser?conversationId=${conversationId}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          },
+        );
+        console.log(res.data);
+        if (!res.data) return console.log(`Error on joining room ${res.data}`);
+        resData = res.data;
+      } catch (error) {
+        return console.log(`Error on joining room ${error}`);
+      }
+
+      ws.username = resData.user.username;
+      ws.token = token;
 
       if (!conversations[conversationId])
         conversations[conversationId] = new Set();
 
       conversations[conversationId].add(ws);
-      console.log("joined conversation", ws.username);
+      console.log("joined conversation", resData.user.username);
 
       conversations[conversationId].forEach((elem) => {
         console.log(elem.username);
@@ -39,6 +59,25 @@ wss.on("connection", (ws: any) => {
     if (data.type === "message") {
       //   console.log("its message", ws.conversationId, ws.username);
       const { content, conversationId } = data.payload;
+      let message: any;
+      try {
+        const res = await axios.post(
+          `http://localhost:3000/api/chat/conversations/${conversationId}/messages`,
+          {
+            content,
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${ws.token}`,
+            },
+          },
+        );
+        console.log("new Created Message response", res.data);
+        message = res.data.newMessage;
+        // if (!res) return console.log();
+      } catch (error) {
+        return console.log(`Error on saving Mssg ${error}`);
+      }
       const room = conversations[conversationId];
       if (!room) return;
       //   console.log(conversation);
@@ -52,9 +91,29 @@ wss.on("connection", (ws: any) => {
           console.log("after filter", client.username);
           client.send(
             JSON.stringify({
-              conversationId,
-              content,
-              username: ws.username,
+              type: "message",
+              payload: {
+                conversationId,
+                ...message,
+              },
+            }),
+          );
+        }
+      });
+    }
+
+    if (data.type === "typing") {
+      const { conversationId, username, indicatorFlag } = data.payload;
+      conversations[conversationId].forEach((client) => {
+        if (client.username !== ws.username) {
+          client.send(
+            JSON.stringify({
+              type: "typing",
+              payload: {
+                conversationId,
+                username,
+                indicatorFlag,
+              },
             }),
           );
         }
