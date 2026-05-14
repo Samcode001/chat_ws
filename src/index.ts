@@ -3,6 +3,7 @@ const app = express();
 import http from "http";
 import { WebSocketServer } from "ws";
 import axios from "axios";
+import { MessageDTO } from "./types";
 
 const server = http.createServer(app);
 
@@ -58,8 +59,8 @@ wss.on("connection", (ws: any) => {
 
     if (data.type === "message") {
       //   console.log("its message", ws.conversationId, ws.username);
-      const { content, conversationId } = data.payload;
-      let message: any;
+      const { tempMessageId, content, conversationId } = data.payload;
+      let message: MessageDTO;
       try {
         const res = await axios.post(
           `http://localhost:3000/api/chat/conversations/${conversationId}/messages`,
@@ -84,8 +85,7 @@ wss.on("connection", (ws: any) => {
       room.forEach((client: any) => {
         console.log(client.username);
         if (
-          client.readyState === 1 &&
-          client.username !== ws.username
+          client.readyState === 1
           //   client.conversationId === ws.conversationId
         ) {
           console.log("after filter", client.username);
@@ -93,8 +93,45 @@ wss.on("connection", (ws: any) => {
             JSON.stringify({
               type: "message",
               payload: {
+                tempMessageId,
                 conversationId,
                 ...message,
+              },
+            }),
+          );
+        }
+      });
+    }
+
+    if (data.type === "delivered") {
+      const { messageId, username, conversationId } = data.payload;
+      let updatedMessage: MessageDTO;
+      try {
+        const resData = await axios.post(
+          "http://localhost:3000/api/chat/messages/updateStatus",
+          {
+            messageId,
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${ws.token}`,
+            },
+          },
+        );
+        updatedMessage = resData.data.updatedMessage;
+        console.log(updatedMessage);
+      } catch (error) {
+        console.log(`Error in updating status ${error}`);
+      }
+
+      conversations[conversationId].forEach((client) => {
+        if (client.username === username) {
+          client.send(
+            JSON.stringify({
+              type: "delivered",
+              payload: {
+                messageId,
+                status: updatedMessage.status,
               },
             }),
           );
