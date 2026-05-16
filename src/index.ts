@@ -1,4 +1,4 @@
-import express from "express";
+import express, { Request } from "express";
 const app = express();
 import http from "http";
 import { WebSocketServer } from "ws";
@@ -11,7 +11,28 @@ const wss = new WebSocketServer({ server });
 
 const conversations: Record<string, Set<any>> = {};
 
-wss.on("connection", (ws: any) => {
+wss.on("connection", async (ws: any, req: Request) => {
+  const url = new URL(req.url!, `http://${req.headers.host}`);
+  const token = url.searchParams.get("token");
+  try {
+    const { data } = await axios.get(
+      `http://localhost:3000/api/user/getUserConversations`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+    // console.log(data);
+    if (!data) return console.log(`Error on joining room ${data}`);
+    ws.username = data.user.username;
+    ws.token = token;
+    ws.conversations = data.conversationIds;
+    // console.log("user Logined", data.user.username, ws.conversations);
+  } catch (error) {
+    return console.log(`Error on joining room ${error}`);
+  }
+
   ws.on("message", async (message: any) => {
     let data;
     console.log("New Request", ws.username);
@@ -22,40 +43,22 @@ wss.on("connection", (ws: any) => {
     }
 
     if (data.type === "join") {
-      const { conversationId, username, token } = data.payload;
-      if (!conversationId || !username || !token) return;
-      console.log("Join request going for", username, conversationId);
-      let resData;
-      try {
-        const res = await axios.get(
-          `http://localhost:3000/api/user/getUser?conversationId=${conversationId}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          },
-        );
-        console.log(res.data);
-        if (!res.data) return console.log(`Error on joining room ${res.data}`);
-        resData = res.data;
-      } catch (error) {
-        return console.log(`Error on joining room ${error}`);
-      }
-
-      ws.username = resData.user.username;
-      ws.token = token;
-
+      const { conversationId, username } = data.payload;
+      if (!conversationId || !username) return;
+      // console.log("join for conversations Id", conversationId);
+      const isUserAccess = ws.conversations.some(
+        (id: string) => id === conversationId,
+      );
+      if (!isUserAccess) return console.log("Access Denied");
       if (!conversations[conversationId])
         conversations[conversationId] = new Set();
 
       conversations[conversationId].add(ws);
-      console.log("joined conversation", resData.user.username);
 
-      conversations[conversationId].forEach((elem) => {
-        console.log(elem.username);
-      });
+      // conversations[conversationId].forEach((elem) => {
+      //   console.log(elem.username);
+      // });
     }
-    // console.log(data, conversations);
 
     if (data.type === "message") {
       //   console.log("its message", ws.conversationId, ws.username);
