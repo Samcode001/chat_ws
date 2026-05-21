@@ -122,7 +122,7 @@ wss.on("connection", async (ws: any, req: Request) => {
           },
         );
         updatedMessage = resData.data.updatedMessage;
-        console.log(updatedMessage);
+        // console.log(updatedMessage);
       } catch (error) {
         console.log(`Error in updating status ${error}`);
       }
@@ -158,6 +158,42 @@ wss.on("connection", async (ws: any, req: Request) => {
           );
         }
       });
+    }
+
+    if (data.type === "seen") {
+      const { conversationId, username, messageId } = data.payload;
+      try {
+        const { data } = await axios.put(
+          `http://localhost:3000/api/chat/conversation/updateMessageSeen`,
+          {
+            conversationId,
+            username,
+            messageId,
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${ws.token}`,
+            },
+          },
+        );
+
+        console.log(data);
+        conversations[conversationId].forEach((client) => {
+          client.send(
+            JSON.stringify({
+              type: "seen",
+              payload: {
+                seen: true,
+                username,
+                conversationId,
+                messageId,
+              },
+            }),
+          );
+        });
+      } catch (error) {
+        console.log(`Error On updating message seen ${error}`);
+      }
     }
   });
 
