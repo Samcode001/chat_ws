@@ -195,6 +195,73 @@ wss.on("connection", async (ws: any, req: Request) => {
         console.log(`Error On updating message seen ${error}`);
       }
     }
+
+    if (data.type === "offer") {
+      const { conversationId, offer, username } = data.payload;
+      conversations[conversationId].forEach((client) => {
+        if (username !== client.username)
+          client.send(
+            JSON.stringify({
+              type: "offer",
+              payload: {
+                offer,
+                conversationId,
+                username,
+              },
+            }),
+          );
+      });
+    }
+
+    if (data.type === "answer") {
+      const { conversationId, answer, username } = data.payload;
+      conversations[conversationId].forEach((client) => {
+        if (client.username !== username)
+          client.send(
+            JSON.stringify({
+              type: "answer",
+              payload: {
+                answer,
+                conversationId,
+                username,
+              },
+            }),
+          );
+      });
+    }
+
+    if (data.type === "iceCandidate") {
+      const { conversationId, candidate, username } = data.payload;
+      conversations[conversationId].forEach((client) => {
+        if (client.username !== username)
+          client.send(
+            JSON.stringify({
+              type: "iceCandidate",
+              payload: {
+                conversationId,
+                candidate,
+              },
+            }),
+          );
+      });
+    }
+
+    if (data.type === "callDisconnect") {
+      const { conversationId, username } = data.payload;
+      conversations[conversationId].forEach((client) => {
+        if (username !== client.username) {
+          client.send(
+            JSON.stringify({
+              type: "callDisconnect",
+              payload: {
+                username,
+                conversationId,
+              },
+            }),
+          );
+        }
+      });
+    }
   });
 
   ws.on("close", () => {
